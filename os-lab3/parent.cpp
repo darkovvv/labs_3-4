@@ -20,11 +20,15 @@ bool exchange(Channel &ch, pid_t pid) {
     }
 }
 
-int run(Channel &ch, pid_t pid) {
+int run(Channel &ch, pid_t pid, bool fromFile) {
     Block &b = *ch.block;
     string line;
     int state;
     while ((state = readLine(line)) > 0) {
+        if (line.empty()) {
+            if (fromFile) continue;
+            break;
+        }
         size_t pos = 0;
         do {
             b.size = line.size() - pos;
@@ -43,7 +47,17 @@ int run(Channel &ch, pid_t pid) {
     return 0;
 }
 
-int main() {
+int main(int argc, char *argv[]) {
+    int input = -1;
+    if (argc > 1) {
+        input = open(argv[1], O_RDONLY);
+        if (input < 0) {
+            sendAll(2, string("Input file not found: ") + argv[1] + "\n");
+            return error("input");
+        }
+    } else if (isatty(0)) {
+        sendAll(1, "Enter output file name, then words (empty line or Ctrl+D to finish)\n");
+    }
     int file = openOutput();
     if (file < 0) return error("output");
     string id = "";
@@ -60,7 +74,11 @@ int main() {
         _exit(error("child"));
     }
     close(file);
-    int result = run(ch, pid);
+    if (input >= 0) {
+        if (dup2(input, 0) < 0) return error("dup2");
+        close(input);
+    }
+    int result = run(ch, pid, input >= 0);
     if (result) kill(pid, SIGTERM);
     return finish(pid) || result;
 }
